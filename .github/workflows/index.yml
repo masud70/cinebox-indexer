@@ -1,0 +1,97 @@
+name: Refresh CineBox catalog
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - sources.json
+      - data/**
+      - scripts/**
+      - package*.json
+      - .github/workflows/index.yml
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Scan mode
+        type: choice
+        default: incremental
+        options: [incremental, full]
+
+concurrency:
+  group: cinebox-index
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  index:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      resume: ${{ steps.scan.outputs.resume }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Restore private SQLite checkpoint
+        run: bash scripts/index-store.sh restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Scan new and due directories
+        id: scan
+        run: node scripts/sync.mjs --report ${{ inputs.mode == 'full' && '--full' || '' }}
+        env:
+          SYNC_SECONDS: '2100'
+      - name: Refresh title metadata
+        run: node scripts/metadata.mjs
+      - name: Save private checkpoint even if publication later fails
+        run: bash scripts/index-store.sh save
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Export and validate SQLite and JSON
+        run: |
+          npm run export
+          mkdir -p .cache/publish
+          cp -R dist/v1 .cache/publish/v1
+      - name: Package only the validated catalog for Pages
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: .cache/publish
+
+  publish:
+    needs: index
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - name: Deploy the validated public catalog
+        id: release
+        uses: actions/deploy-pages@v4
+
+  continue:
+    needs: index
+    if: needs.index.outputs.resume == 'true'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resume unfinished work using the saved checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run index.yml --repo "$GITHUB_REPOSITORY" --ref main -f mode=incremental
