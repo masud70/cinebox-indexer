@@ -65,12 +65,21 @@ jobs:
           npm run export
           mkdir -p .cache/publish
           cp -R dist/v1 .cache/publish/v1
+      - name: Keep a private copy for download and local import
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinebox-catalog
+          path: .cache/publish
+          if-no-files-found: error
+          retention-days: 1
       - name: Package only the validated catalog for Pages
+        if: vars.PUBLISH_PAGES == 'true'
         uses: actions/upload-pages-artifact@v4
         with:
           path: .cache/publish
 
   publish:
+    if: vars.PUBLISH_PAGES == 'true'
     needs: index
     runs-on: ubuntu-latest
     permissions:

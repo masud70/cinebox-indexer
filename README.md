@@ -1,6 +1,6 @@
 # CineBox Indexer
 
-A private Node.js 24 project for indexing public HTTPS directory listings. The only public output is the versioned data in `dist/v1/`. The Android app, websites and desktop clients are independent projects. All videos, subtitles and other files remain on their original servers.
+A private Node.js 24 project for indexing public HTTPS directory listings. The only output intended for public distribution is the versioned data in `dist/v1/`. The Android app, websites and desktop clients are independent projects. All videos, subtitles and other files remain on their original servers.
 
 ## Run locally
 
@@ -26,9 +26,10 @@ Local sync does not publish. A full rescan that deliberately ignores all freshne
 ## Activate one private GitHub repository
 
 1. Create an empty **private** GitHub repository named `cinebox-indexer`. Keep the default branch named `main`. For a new checkout without a remote, run `git remote add origin https://github.com/masud70/cinebox-indexer.git`. Substitute your account if needed. Check `git remote -v` before pushing.
-2. Run `git push -u origin main`. Under **Settings → Pages**, set the source to **GitHub Actions**. The plan needs to support [Pages from private repositories](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). If it does not, the indexer can still export locally and any static HTTPS host can serve `dist/`. Keep the source repository private.
-3. Make sure Actions is enabled. Allow the workflow to write the private `cinebox-index` checkpoint branch, dispatch a continuation and publish to Pages. It uses the built-in token. No personal token or second repository is needed.
-4. Open **Actions → Refresh CineBox catalog**. If the first deployment started before Pages was enabled, run it again. Inspect the summary and open `v1/manifest.json` below the deployment URL in a signed-out browser. Set the Android catalog address to that same `v1/` directory. The root URL has no application or home page.
+2. Run `git push -u origin main`. Under **Actions → Refresh CineBox catalog**, check that the first scan succeeds. The workflow uses the built-in repository token to write the private `cinebox-index` checkpoint branch and dispatch continuations. No personal access token is needed.
+3. Download the private **cinebox-catalog** artifact from the latest successful run. Extract the zip and import `v1/catalog.sqlite.gz` into Android. Each run retains its export for one day. The checkpoint survives artifact expiry.
+4. Public hosting is optional. The indexer continues to run with hosting turned off. To publish from this same repo on an [eligible GitHub plan](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), enable **Settings → Pages → GitHub Actions**, set the Actions repository variable `PUBLISH_PAGES` to `true` and run the workflow once. Leave this variable unset on GitHub Free for private repos. Alternatively, serve the contents of `dist/` on an HTTPS host.
+5. Verify `v1/manifest.json` in a signed-out browser before sharing the `v1/` directory URL with clients. There is no home page. A private Actions artifact requires GitHub authentication and cannot be used as the public update URL.
 
 **Anyone with the published URL can read and copy the catalog, including filenames and direct source URLs.** Use only sources you have permission to list. Do not include login credentials, secret parameters or private network addresses. Private repository Actions use [included compute and potentially paid usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
