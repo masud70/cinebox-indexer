@@ -1,6 +1,8 @@
 # CineBox Indexer
 
-A private Node.js 24 project for indexing public HTTPS directory listings. The only output intended for public distribution is the versioned data in `dist/v1/`. The Android app, websites and desktop clients are independent projects. All videos, subtitles and other files remain on their original servers.
+A data-only Node.js 24 project for indexing public HTTPS directory listings. The scheduled GitHub Actions workflow publishes a versioned SQLite database and JSON files to GitHub Pages. Android, desktop and web clients use the same data. Media stays on the original servers.
+
+[Live manifest](https://masud70.github.io/cinebox-indexer/v1/manifest.json) · [Download SQLite](https://masud70.github.io/cinebox-indexer/v1/catalog.sqlite.gz) · [Workflow status](https://github.com/masud70/cinebox-indexer/actions/workflows/index.yml)
 
 ## Run locally
 
@@ -23,25 +25,15 @@ The export works offline from the included directory and metadata snapshots. It 
 
 Local sync does not publish. A full rescan that deliberately ignores all freshness checks is available with `node scripts/sync.mjs --refresh` followed by `npm run export`. This may take hours.
 
-## Activate one private GitHub repository
+## Hosting with one public repository
 
-1. Create an empty **private** GitHub repository named `cinebox-indexer`. Keep the default branch named `main`. For a new checkout without a remote, run `git remote add origin https://github.com/masud70/cinebox-indexer.git`. Substitute your account if needed. Check `git remote -v` before pushing.
-2. Run `git push -u origin main`. Under **Actions → Refresh CineBox catalog**, check that the first scan succeeds. The workflow uses the built-in repository token to write the private `cinebox-index` checkpoint branch and dispatch continuations. No personal access token is needed.
-3. Download the private **cinebox-catalog** artifact from the latest successful run. Extract the zip and import `v1/catalog.sqlite.gz` into Android. Each run retains its export for one day. The checkpoint survives artifact expiry.
-4. Public hosting is optional. The indexer continues to run with hosting turned off. To publish from this same repo on an [eligible GitHub plan](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), enable **Settings → Pages → GitHub Actions**, set the Actions repository variable `PUBLISH_PAGES` to `true` and run the workflow once. Leave this variable unset on GitHub Free for private repos. Alternatively, serve the contents of `dist/` on an HTTPS host.
-5. Verify `v1/manifest.json` in a signed-out browser before sharing the `v1/` directory URL with clients. There is no home page. A private Actions artifact requires GitHub authentication and cannot be used as the public update URL.
+Both the repository and its generated data are public, including the scan checkpoints and source URLs. Add only public directory listings you have permission to index. Never commit credentials, secret parameters or private network locations.
 
-**Anyone with the published URL can read and copy the catalog, including filenames and direct source URLs.** Use only sources you have permission to list. Do not include login credentials, secret parameters or private network addresses. Private repository Actions use [included compute and potentially paid usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+The initial setup is complete for `masud70/cinebox-indexer`. For a new standalone deployment, create an empty public repository named `cinebox-indexer` with default branch `main`, set the Git remote, then run `git push -u origin main`. The scanner is disabled on forks. Enable **Settings → Pages → GitHub Actions**. Open **Actions → Refresh CineBox catalog → Run workflow** if the initial push ran before Pages was enabled. The workflow uses GitHub's built-in token. No service account or second repo is required.
 
-## Public downloads with a private repo on GitHub Free
+Check the deployed `v1/manifest.json` from a signed-out browser. Clients use the `v1/` directory as their base URL. The project root has no home page. Each successful index job also retains a downloadable `cinebox-catalog` artifact for one day. Unzip it and import `v1/catalog.sqlite.gz` for offline use.
 
-[Cloudflare Pages Direct Upload](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/) can serve these static files without access to the repository. This option does not require GitHub Pages, another repository, a website, or an Android update for each scan.
-
-1. In Cloudflare Workers & Pages create a **Pages Direct Upload** project with production branch `main`. Choose a project name, for example `cinebox-catalog`. Note the actual production domain assigned by Cloudflare.
-2. Under **GitHub → Settings → Secrets and variables → Actions**, add repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Scope the token to **Account → Cloudflare Pages → Edit** for that account. Keep all credentials out of the app, Git and chat.
-3. Set the Actions **variable** `CLOUDFLARE_PROJECT` to the exact project name. Leave `PUBLISH_PAGES` unset. Run **Refresh CineBox catalog** once manually or wait for the next schedule. The isolated publishing job downloads only the verified artifact and adds CORS and cache headers. It never checks out this repository.
-4. Use `https://<assigned-domain>/v1/` in Android and other clients. Check it with `node examples/download.mjs https://<assigned-domain>/v1/ .cache/check`. Verify access to the manifest in a signed-out browser.
-5. Watch [asset size limits](https://developers.cloudflare.com/pages/platform/limits/) as the catalog grows. Currently the largest single asset is about 14 MiB against the 25 MiB limit. A failed publication leaves the previous deployment intact. Unsetting the variable stops new deployments. Remove the project on Cloudflare to take existing downloads offline.
+GitHub can [disable schedules after 60 days of repository inactivity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). Check the latest run under Actions if updates stop and re-enable the workflow there if needed. Monitor [Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits), particularly the 100 GB monthly soft bandwidth limit, as usage grows.
 
 ## Add a server or push an update
 
@@ -62,12 +54,12 @@ For code changes, stage the changed files and dependency lockfile as appropriate
 
 - New directories are followed as they appear. Roots and levels 1–2 become due after five hours, level 3 after 24–47 hours, and deeper folders after 72–167 hours. The refresh ages are staggered to spread work across runs. A file change is discovered on the next successful check of its containing directory.
 - Each source gets at most two concurrent requests and one pair per half second. Throttling or repeated connection failures pause that source. Failed child listings normally wait 24 hours before another attempt. Existing files stay available until a successful listing confirms a removal.
-- The private SQLite state in `.cache/listings.db` is saved to the private data branch in 32 MiB parts with the metadata cache. The next run reconstructs pending work from parent links. After 35 minutes of scanning, remaining eligible work triggers another run. A failed job resumes from the last saved checkpoint on the next successful run.
+- The crawler SQLite state in `.cache/listings.db` is saved to the public `cinebox-index` branch in 32 MiB parts with the metadata cache. The next run reconstructs pending work from parent links. After 35 minutes of scanning, remaining eligible work triggers another run. A failed job resumes from the last saved checkpoint on the next successful run.
 - Only verified files are staged for Pages. A failed export leaves the last successful publication in place. Use **Run workflow → full** to retry failures immediately. Directory scanning never downloads the listed media. Cinemeta supplies optional title metadata.
 
 ## Data contract v1
 
-The expected default base URL is `https://masud70.github.io/cinebox-indexer/v1/` after activation. Every file under this path is read-only. There is no server-side query endpoint.
+The live base URL is `https://masud70.github.io/cinebox-indexer/v1/`. Every file under this path is read-only. There is no server-side query endpoint.
 
 | Resource            | Use                                                                                                                                 |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

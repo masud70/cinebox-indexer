@@ -27,7 +27,7 @@ permissions: {}
 
 jobs:
   index:
-    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    if: github.event.repository.fork == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -45,7 +45,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm test
-      - name: Restore private SQLite checkpoint
+      - name: Restore SQLite checkpoint
         run: bash scripts/index-store.sh restore
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,7 +56,7 @@ jobs:
           SYNC_SECONDS: '2100'
       - name: Refresh title metadata
         run: node scripts/metadata.mjs
-      - name: Save private checkpoint even if publication later fails
+      - name: Save checkpoint even if publication later fails
         run: bash scripts/index-store.sh save
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,7 +65,7 @@ jobs:
           npm run export
           mkdir -p .cache/publish
           cp -R dist/v1 .cache/publish/v1
-      - name: Keep a private copy for download and local import
+      - name: Keep a copy for download and local import
         uses: actions/upload-artifact@v4
         with:
           name: cinebox-catalog
@@ -73,13 +73,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Package only the validated catalog for Pages
-        if: vars.PUBLISH_PAGES == 'true'
         uses: actions/upload-pages-artifact@v4
         with:
           path: .cache/publish
 
   publish:
-    if: vars.PUBLISH_PAGES == 'true'
     needs: index
     runs-on: ubuntu-latest
     permissions:
@@ -92,33 +90,6 @@ jobs:
       - name: Deploy the validated public catalog
         id: release
         uses: actions/deploy-pages@v4
-
-  cloudflare:
-    if: vars.CLOUDFLARE_PROJECT != ''
-    needs: index
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: actions/download-artifact@v5
-        with:
-          name: cinebox-catalog
-          path: public
-      - name: Publish verified data only
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PROJECT: ${{ vars.CLOUDFLARE_PROJECT }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: |
-          test -s public/v1/catalog.sqlite.gz
-          test -s public/v1/manifest.json
-          printf '/v1/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: no-cache\n  X-Content-Type-Options: nosniff\n' > public/_headers
-          npx --yes wrangler@4.177.0 pages deploy public --project-name="$PROJECT" --branch=main
 
   continue:
     needs: index
