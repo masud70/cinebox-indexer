@@ -33,6 +33,16 @@ Local sync does not publish. A full rescan that deliberately ignores all freshne
 
 **Anyone with the published URL can read and copy the catalog, including filenames and direct source URLs.** Use only sources you have permission to list. Do not include login credentials, secret parameters or private network addresses. Private repository Actions use [included compute and potentially paid usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
+## Public downloads with a private repo on GitHub Free
+
+[Cloudflare Pages Direct Upload](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/) can serve these static files without access to the repository. This option does not require GitHub Pages, another repository, a website, or an Android update for each scan.
+
+1. In Cloudflare Workers & Pages create a **Pages Direct Upload** project with production branch `main`. Choose a project name, for example `cinebox-catalog`. Note the actual production domain assigned by Cloudflare.
+2. Under **GitHub → Settings → Secrets and variables → Actions**, add repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Scope the token to **Account → Cloudflare Pages → Edit** for that account. Keep all credentials out of the app, Git and chat.
+3. Set the Actions **variable** `CLOUDFLARE_PROJECT` to the exact project name. Leave `PUBLISH_PAGES` unset. Run **Refresh CineBox catalog** once manually or wait for the next schedule. The isolated publishing job downloads only the verified artifact and adds CORS and cache headers. It never checks out this repository.
+4. Use `https://<assigned-domain>/v1/` in Android and other clients. Check it with `node examples/download.mjs https://<assigned-domain>/v1/ .cache/check`. Verify access to the manifest in a signed-out browser.
+5. Watch [asset size limits](https://developers.cloudflare.com/pages/platform/limits/) as the catalog grows. Currently the largest single asset is about 14 MiB against the 25 MiB limit. A failed publication leaves the previous deployment intact. Unsetting the variable stops new deployments. Remove the project on Cloudflare to take existing downloads offline.
+
 ## Add a server or push an update
 
 Append a public HTTPS folder URL to [sources.json](sources.json), with a comma between entries. Use a directly accessible HTML directory listing with child links. Raw FTP, logins, redirects and JavaScript-only navigation are unsupported. Avoid overlapping roots. Delete the corresponding entry to remove a server.

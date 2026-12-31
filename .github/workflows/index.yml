@@ -93,6 +93,33 @@ jobs:
         id: release
         uses: actions/deploy-pages@v4
 
+  cloudflare:
+    if: vars.CLOUDFLARE_PROJECT != ''
+    needs: index
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: cinebox-catalog
+          path: public
+      - name: Publish verified data only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PROJECT }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          test -s public/v1/catalog.sqlite.gz
+          test -s public/v1/manifest.json
+          printf '/v1/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: no-cache\n  X-Content-Type-Options: nosniff\n' > public/_headers
+          npx --yes wrangler@4.177.0 pages deploy public --project-name="$PROJECT" --branch=main
+
   continue:
     needs: index
     if: needs.index.outputs.resume == 'true'
