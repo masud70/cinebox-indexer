@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
@@ -36,10 +37,19 @@ test('a one-page budget resumes, preserves unavailable directories and indexes n
       },
     })
   }
+  function firstSeen() {
+    const db = new DatabaseSync(join(dir, '.cache/catalog.sqlite'), { readOnly: true })
+    try {
+      return Object.fromEntries(db.prepare('SELECT name,first_seen FROM files JOIN arrivals ON files.id=arrivals.file_id').all()
+        .map(({ name, first_seen }) => [name, first_seen]))
+    } finally { db.close() }
+  }
   configure([root])
   run({ [root]: ['Art/', 'Books/', 'readme', 'sample.mp4'] })
   assert.equal(read('catalog').servers[0].pending, 2)
   assert.equal(read('catalog').servers[0].fileCount, 2)
+  const baseline = firstSeen().readme
+  assert.ok(baseline > 0)
   configure([root, extra])
   run({ [root + 'Books/']: ['text.pdf', 'novel.epub'], [extra]: ['install.apk'] }, false, 'books')
   assert.deepEqual(
@@ -51,7 +61,9 @@ test('a one-page budget resumes, preserves unavailable directories and indexes n
   assert.equal(read('catalog').servers[0].pending, 1)
   run({ [root + 'Art/']: [] })
   assert.equal(read('catalog').servers[0].pending, 0)
+  assert.ok(firstSeen()['text.pdf'] >= baseline)
   run({}, true)
+  assert.equal(firstSeen().readme, baseline)
   assert.deepEqual(
     read('catalog').servers.map((s) => s.failed),
     [1, 1],

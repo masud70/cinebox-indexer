@@ -36,6 +36,9 @@ function visit(url) {
   for (const link of links) if (link.endsWith('/')) visit(url + link)
 }
 for (const root of sources) visit(root)
+const arrivals = new Map(
+  db.prepare('SELECT url, first_seen FROM arrivals').all().map(({ url, first_seen }) => [url, first_seen]),
+)
 db.exec('COMMIT')
 db.close()
 
@@ -95,7 +98,7 @@ for (const [i, server] of servers.entries()) {
   write('files-' + i, tree)
 }
 write('catalog', { titles: summaries, servers })
-const sqlite = buildSQLite(servers, titles, active, failures)
+const sqlite = buildSQLite(servers, titles, active, failures, arrivals)
 writeFileSync(out + '/catalog.sqlite.gz', sqlite)
 parts['catalog.sqlite.gz'] = { bytes: sqlite.length, sha256: digest(sqlite) }
 const total = (key) => servers.reduce((sum, server) => sum + server[key], 0)

@@ -9,6 +9,8 @@ const snapshot = process.argv.includes('--snapshot')
 const full = process.argv.includes('--full')
 const force = process.argv.includes('--refresh')
 const db = openIndex()
+// Existing links in restored checkpoints predate tracking. Never invent arrival dates for them.
+const record = db.prepare('INSERT OR IGNORE INTO arrivals VALUES (?,?)')
 const find = db.prepare('SELECT checked,links,version FROM pages WHERE url=?')
 const save = db.prepare(`INSERT INTO pages (url,checked,links,version) VALUES (?,?,?,2)
   ON CONFLICT(url) DO UPDATE SET checked=excluded.checked,links=excluded.links,version=2`)
@@ -96,7 +98,12 @@ async function scan(root) {
     }
     consecutiveErrors = 0
     db.exec('BEGIN IMMEDIATE')
-    save.run(url, Date.now(), JSON.stringify(links))
+    const existing = new Set(JSON.parse(find.get(url)?.links ?? '[]'))
+    const time = Date.now()
+    for (const link of links) {
+      if (!link.endsWith('/') && !existing.has(link)) record.run(url + link, time)
+    }
+    save.run(url, time, JSON.stringify(links))
     clear.run(url)
     db.exec('COMMIT')
     checked++

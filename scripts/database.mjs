@@ -10,6 +10,7 @@ export function openIndex() {
   const db = new DatabaseSync('.cache/listings.db', { timeout: 10000 })
   db.exec(`
     CREATE TABLE IF NOT EXISTS pages (url TEXT PRIMARY KEY, checked INTEGER, links TEXT, version INTEGER DEFAULT 1);
+    CREATE TABLE IF NOT EXISTS arrivals (url TEXT PRIMARY KEY, first_seen INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS failures (url TEXT PRIMARY KEY, attempted INTEGER);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
   `)
@@ -31,11 +32,13 @@ export function openIndex() {
   const insert = db.prepare(`INSERT INTO pages(url,checked,links,version) VALUES (?,?,?,?)
     ON CONFLICT(url) DO UPDATE SET checked=excluded.checked, links=excluded.links, version=excluded.version
     WHERE excluded.version>pages.version OR (excluded.version=pages.version AND excluded.checked>pages.checked)`)
+  const arrival = db.prepare('INSERT OR IGNORE INTO arrivals VALUES (?,?)')
   const failure = db.prepare(`INSERT INTO failures(url, attempted) VALUES (?,?)
     ON CONFLICT(url) DO UPDATE SET attempted=excluded.attempted WHERE excluded.attempted>failures.attempted`)
   db.exec('BEGIN IMMEDIATE')
   for (const [url, checked, links, version = 1] of snapshot.pages ?? snapshot)
     insert.run(url, checked, links, version)
+  for (const [url, time] of snapshot.arrivals ?? []) arrival.run(url, time)
   for (const [url, attempted] of snapshot.failures ?? []) failure.run(url, attempted)
   db.exec(
     'DELETE FROM failures WHERE EXISTS (SELECT 1 FROM pages WHERE pages.url=failures.url AND pages.checked>=failures.attempted)',
@@ -88,7 +91,10 @@ export function summarize(db, sources, { prune = false, snapshot = false } = {})
     db.exec('COMMIT')
   }
   if (snapshot) {
-    const data = { pages, failures: [...failures].filter(([url]) => reachable.has(url)) }
+    const arrivals = db.prepare('SELECT url, first_seen FROM arrivals ORDER BY url').all()
+      .filter(({ url }) => reachable.has(url.slice(0, url.lastIndexOf('/') + 1)))
+      .map(({ url, first_seen }) => [url, first_seen])
+    const data = { pages, arrivals, failures: [...failures].filter(([url]) => reachable.has(url)) }
     mkdirSync('data', { recursive: true })
     writeFileSync(seed + '.tmp', gzipSync(JSON.stringify(data), { level: 9 }))
     renameSync(seed + '.tmp', seed)

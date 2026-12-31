@@ -6,7 +6,7 @@ import { key } from './catalog.mjs'
 
 // A new database for readers. Never distribute the crawler's mutable database
 // (which also holds failures, checkpoints and previously deleted content).
-export function buildSQLite(servers, titles, pages, failures) {
+export function buildSQLite(servers, titles, pages, failures, arrivals = new Map()) {
   const path = '.cache/catalog.sqlite'
   const temp = path + '.next'
   rmSync(temp, { force: true })
@@ -34,6 +34,10 @@ export function buildSQLite(servers, titles, pages, failures) {
         name TEXT NOT NULL, title_id TEXT REFERENCES titles, season INTEGER, episode INTEGER,
         quality TEXT, audio TEXT, preference_order INTEGER
       );
+      CREATE TABLE arrivals (
+        file_id INTEGER PRIMARY KEY REFERENCES files, first_seen INTEGER NOT NULL
+      );
+      CREATE INDEX newest_files ON arrivals(first_seen DESC, file_id);
       CREATE TABLE subtitles (
         video_id INTEGER NOT NULL REFERENCES files, file_id INTEGER NOT NULL REFERENCES files,
         label TEXT NOT NULL, PRIMARY KEY(video_id, file_id)
@@ -46,6 +50,7 @@ export function buildSQLite(servers, titles, pages, failures) {
     const title = db.prepare('INSERT INTO titles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     const folder = db.prepare('INSERT INTO folders VALUES (NULL, ?, ?, ?, ?, ?)')
     const file = db.prepare('INSERT INTO files VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    const arrival = db.prepare('INSERT INTO arrivals VALUES (?, ?)')
     const subtitle = db.prepare('INSERT INTO subtitles VALUES (?, ?, ?)')
     const versions = new Map()
     for (const t of titles) {
@@ -92,6 +97,8 @@ export function buildSQLite(servers, titles, pages, failures) {
             entry?.rank ?? null,
           )
           fileIds.set(url + link, result.lastInsertRowid)
+          const seen = arrivals.get(url + link)
+          if (seen != null) arrival.run(result.lastInsertRowid, seen)
         }
       }
     }

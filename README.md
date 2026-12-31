@@ -85,3 +85,8 @@ Use the checksum for the specific archive to skip unchanged downloads. Fetch the
 ```sh
 node examples/download.mjs https://masud70.github.io/cinebox-indexer/v1/ .cache/client "Moon Knight"
 ```
+
+
+## Newly added files
+
+FTP Hub uses an optional v1 SQLite table, `arrivals(file_id, first_seen)`. Join it to `file_urls.id` and sort by `first_seen DESC, file_id`. Times are UTC Unix milliseconds from the first successful discovery of a new file URL. A matching link already in the checkpoint when tracking began has no arrival date. A failed scan, metadata refresh or return of a previously recorded URL does not reset its timestamp. Only currently reachable files are exported. The source servers do not provide reliable original upload dates. Older clients can keep using all existing tables unchanged.
