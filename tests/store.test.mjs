@@ -50,7 +50,7 @@ function fixture(t) {
       const code = `
         const requests=[]
         const listings=${JSON.stringify(listings)}
-        let milliseconds=Date.now()
+        let milliseconds=Number(process.env.TEST_NOW) || Date.UTC(2027, 0, 1, 0, 17)
         Date.now=()=>milliseconds
         globalThis.fetch=async url=>{
           requests.push(url)
@@ -223,4 +223,22 @@ test('HTML pages without listings do not interrupt a healthy server', (t) => {
   assert.equal(server.failed, 10)
   assert.equal(server.pending, 0)
   assert.equal(server.fileCount, 1)
+})
+
+test('a two-hour scan recovers a failed deep listing and reports old cached folders until success', (t) => {
+  const local = fixture(t)('daily')
+  const branch = root + 'a/'
+  const parent = branch + 'b/'
+  const leaf = parent + 'c/'
+  const tree = { [root]: ['a/'], [branch]: ['b/'], [parent]: ['c/'], [leaf]: ['old.pdf'] }
+  const at = (hour) => ({ TEST_NOW: String(Date.UTC(2027, 0, 1, hour, 17)) })
+  assert.deepEqual(local.run(tree, [], at(0)), [root, branch, parent, leaf])
+  assert.deepEqual(local.run({}, [], at(1)), [])
+  assert.deepEqual(local.run({ ...tree, [leaf]: 503 }, [], at(24)), [root, branch, parent, leaf])
+  assert.match(local.read('summary'), /example\.org \| 4 \| 1 \| 0 \| 1 \| 1/)
+  assert.equal(local.json('catalog').servers[0].fileCount, 1)
+  assert.deepEqual(local.run(tree, [], at(25)), [])
+  assert.deepEqual(local.run({ ...tree, [leaf]: ['old.pdf', 'new.pdf'] }, [], at(26)), [root, branch, parent, leaf])
+  assert.match(local.read('summary'), /example\.org \| 4 \| 2 \| 0 \| 0 \| 0/)
+  assert.equal(local.json('catalog').servers[0].fileCount, 2)
 })

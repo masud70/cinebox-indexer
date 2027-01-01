@@ -19,7 +19,7 @@ The export works offline from the included directory and metadata snapshots. It 
 | ---------------------- | ------------------------------------------------------------------------------------- |
 | `npm run sync`         | Refresh due listings, add new folders, update metadata, export and verify             |
 | `npm run index:full`   | Also retry unavailable directories immediately while retaining fresh successful scans |
-| `npm run index:status` | Show counts of indexed, pending and unavailable directories                           |
+| `npm run index:status` | Show counts of indexed, pending, unavailable and overdue directories                  |
 | `npm run verify`       | Validate the SQLite database and all JSON files                                       |
 | `npm run snapshot`     | Refresh the two fallback files under data from the local database                     |
 
@@ -50,10 +50,14 @@ For code changes, stage the changed files and dependency lockfile as appropriate
 
 ## Refresh and recovery
 
-[The workflow](.github/workflows/index.yml) runs at minute 17 every six hours UTC. [Scheduled jobs can be delayed](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). The computer running this checkout can be off.
+[The workflow](.github/workflows/index.yml) is scheduled every two hours at minute 17 UTC, starting at 00:17. [Scheduled jobs can be delayed](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). The computer running this checkout can be off.
 
-- New directories are followed as they appear. Roots and levels 1–2 become due after five hours, level 3 after 24–47 hours, and deeper folders after 72–167 hours. The refresh ages are staggered to spread work across runs. A file change is discovered on the next successful check of its containing directory.
-- Each source gets at most two concurrent requests and one pair per half second. Throttling or repeated connection failures pause that source. Failed child listings normally wait 24 hours before another attempt. Existing files stay available until a successful listing confirms a removal.
+The goal is a successful listing of every reachable directory within a rolling 24 hours. The first run after a long gap can take several checkpointed jobs. No manual run or client update is required.
+
+- Each two-hour UTC window refreshes the roots and the first two levels. The scanner follows new directories immediately. A new file appears after its containing folder is successfully checked and published.
+- A stable hash of each deeper directory URL assigns it to one of eight two-hour windows. That gives a 16-hour cycle with eight hours left for scheduling delays and retries. If a run is missed, the scanner compares the last successful check with the most recent due window and catches up on the next run. Previously indexed folders overdue by 24 hours take priority over routine refreshes.
+- Each source gets at most two concurrent requests and one pair per half second. Throttling or repeated connection failures pause that source. Failed listings are eligible for another attempt in the next two-hour window. Existing files stay available until a successful listing confirms a removal.
+- GitHub scheduling, server outages and throttling can delay coverage beyond 24 hours. Check the Actions run summary for each server. The last column counts indexed folders without a successful refresh in 24 hours. Never-indexed folders appear under waiting or unavailable. The local equivalent is `npm run index:status` against your local checkpoint.
 - The crawler SQLite state in `.cache/listings.db` is saved to the public `cinebox-index` branch in 32 MiB parts with the metadata cache. The next run reconstructs pending work from parent links. After 35 minutes of scanning, remaining eligible work triggers another run. A failed job resumes from the last saved checkpoint on the next successful run.
 - Only verified files are staged for Pages. A failed export leaves the last successful publication in place. Use **Run workflow → full** to retry failures immediately. Directory scanning never downloads the listed media. Cinemeta supplies optional title metadata.
 

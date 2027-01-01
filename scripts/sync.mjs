@@ -1,7 +1,8 @@
 import { appendFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { decode, fingerprint, parseListing, request, loadSources } from './listings.mjs'
+import { decode, parseListing, request, loadSources } from './listings.mjs'
 import { openIndex, summarize } from './database.mjs'
+import { dayMs, needsScan } from './refresh.mjs'
 
 const sources = loadSources()
 const offline = process.argv.includes('--offline')
@@ -32,7 +33,7 @@ const now = Date.now()
 const limit = full ? Infinity : budget('PAGES_PER_SOURCE')
 const groupSize = 6
 const batchTime = (budget('SYNC_SECONDS') * 1000) / Math.max(1, Math.ceil(sources.length / groupSize))
-const hour = 3600000
+const mode = { full, force }
 const normalize = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
 const priority = normalize(process.env.INDEX_FIRST || '')
 
@@ -40,6 +41,7 @@ async function scan(root) {
   const deadline = Date.now() + batchTime
   const preferred = [],
     unseen = [],
+    overdue = [],
     stale = []
   const seen = new Set()
   let checked = 0,
@@ -55,12 +57,7 @@ async function scan(root) {
     seen.add(url)
     const prev = find.get(url)
     const failure = retry.get(url)
-    const later = depth && !full && !force && failure && now - failure.attempted < 24 * hour
-    // Spread the large groups of existing folders across scheduled runs.
-    const spread = depth > 2 ? parseInt(fingerprint(url).slice(0, 4), 16) : 0
-    const ttl = depth <= 2 ? 5 : depth === 3 ? 24 + (spread % 24) : 72 + (spread % 96)
-    const fresh = !force && !failure && prev?.version === 2 && now - prev.checked < ttl * hour
-    if (fresh || later) {
+    if (!needsScan(url, depth, now, prev, failure, mode)) {
       if (prev) children(url, depth, JSON.parse(prev.links))
       return
     }
@@ -69,16 +66,18 @@ async function scan(root) {
     const job = { url, depth, checked: prev?.checked }
     if (!depth || (priority && normalize(decode(url.slice(root.length))).includes(priority)))
       preferred.push(job)
-    else if (prev) stale.push(job)
-    else unseen.push(job)
+    else if (!prev) unseen.push(job)
+    else if (now - prev.checked >= dayMs) overdue.push(job)
+    else stale.push(job)
   }
   enqueue(root, 0)
-  stale.sort((a, b) => a.checked - b.checked || a.depth - b.depth)
   let nextPriority = 0,
     nextNew = 0,
+    nextOverdue = 0,
     nextOld = 0,
     attempts = 0
-  const remaining = () => preferred.length - nextPriority + unseen.length - nextNew + stale.length - nextOld
+  const refreshes = () => overdue.length - nextOverdue + stale.length - nextOld
+  const remaining = () => preferred.length - nextPriority + unseen.length - nextNew + refreshes()
 
   async function visit({ url, depth, checked: previous }) {
     let body, links
@@ -114,9 +113,9 @@ async function scan(root) {
     while (remaining() && batch.length < 2 && attempts < limit) {
       let job
       if (nextPriority < preferred.length) job = preferred[nextPriority++]
-      else if (nextOld < stale.length && (nextNew >= unseen.length || attempts % 3 === 0))
-        job = stale[nextOld++]
-      else job = unseen[nextNew++]
+      else if (nextNew < unseen.length && (!refreshes() || attempts % 3 !== 0)) job = unseen[nextNew++]
+      else if (nextOverdue < overdue.length) job = overdue[nextOverdue++]
+      else job = stale[nextOld++]
       batch.push(job)
       attempts++
     }
@@ -151,16 +150,16 @@ try {
     if (process.argv.includes('--report')) {
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'resume=' + resume + '\n')
       if (process.env.GITHUB_STEP_SUMMARY) {
-        const rows = Object.values(summary).map((s, i) =>
-          ['Server ' + (i + 1), s.directories, s.files, s.pending, s.failed].join(' | '),
+        const rows = Object.entries(summary).map(([root, s]) =>
+          [new URL(root).host, s.directories, s.files, s.pending, s.failed, s.overdue].join(' | '),
         )
         appendFileSync(
           process.env.GITHUB_STEP_SUMMARY,
           [
             '## Directory index',
             '',
-            'Source | Scanned folders | Files | Waiting | Unavailable',
-            '---|---:|---:|---:|---:',
+            'Source | Indexed folders | Files | Waiting | Unavailable | Last success ≥24h ago',
+            '---|---:|---:|---:|---:|---:',
             ...rows,
             '',
             resume

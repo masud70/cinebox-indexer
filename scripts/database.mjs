@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { fingerprint } from './listings.mjs'
+import { dayMs } from './refresh.mjs'
 
 const seed = 'data/listings.json.gz'
 
@@ -51,6 +52,7 @@ export function openIndex() {
 // Only a successful parent listing can remove a subtree. A failed request leaves
 // the old parent links intact, so its previously indexed children remain reachable.
 export function summarize(db, sources, { prune = false, snapshot = false } = {}) {
+  const cutoff = Date.now() - dayMs
   const reachable = new Set()
   const find = db.prepare('SELECT checked, links, version FROM pages WHERE url=?')
   const failures = new Map(
@@ -62,7 +64,7 @@ export function summarize(db, sources, { prune = false, snapshot = false } = {})
   const pages = []
   const summary = {}
   for (const root of sources) {
-    const state = (summary[root] = { files: 0, directories: 0, pending: 0, failed: 0 })
+    const state = (summary[root] = { files: 0, directories: 0, pending: 0, failed: 0, overdue: 0 })
     const queue = [root]
     for (const url of queue) {
       const row = find.get(url)
@@ -75,6 +77,7 @@ export function summarize(db, sources, { prune = false, snapshot = false } = {})
       if (snapshot && !reachable.has(url)) pages.push([url, row.checked, row.links, row.version])
       reachable.add(url)
       state.directories++
+      if (row.checked <= cutoff) state.overdue++
       for (const link of JSON.parse(row.links)) {
         if (link.endsWith('/')) queue.push(url + link)
         else state.files++

@@ -13,6 +13,6 @@ if (!existsSync('.cache/listings.db')) {
   console.table(summary)
   const total = (key) => Object.values(summary).reduce((num, state) => num + state[key], 0)
   console.log(
-    `${total('files')} files in ${total('directories')} directory listings. ${total('pending')} waiting, ${total('failed')} unavailable at the last check.`,
+    `${total('files')} files in ${total('directories')} directory listings. ${total('pending')} waiting, ${total('failed')} unavailable at the last check. ${total('overdue')} indexed folders last refreshed at least 24 hours ago.`,
   )
 }

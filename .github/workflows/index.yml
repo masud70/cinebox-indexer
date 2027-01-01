@@ -10,7 +10,7 @@ on:
       - package*.json
       - .github/workflows/index.yml
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 */2 * * *'
   workflow_dispatch:
     inputs:
       mode:
